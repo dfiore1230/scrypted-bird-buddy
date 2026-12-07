@@ -138,6 +138,7 @@ class BirdBuddyProvider
   implements DeviceProvider, Settings
 {
   private readonly cameras = new Map<string, BirdBuddyCamera>();
+  private readonly feeders = new Map<string, BirdBuddyFeeder>();
   private configurePromise?: Promise<void>;
   private removeLostListener?: () => void;
   controller?: BirdBuddySessionController;
@@ -211,7 +212,17 @@ class BirdBuddyProvider
   }
 
   async getDevice(nativeId: string): Promise<BirdBuddyCamera | undefined> {
-    return this.cameras.get(nativeId);
+    let camera = this.cameras.get(nativeId);
+    if (camera)
+      return camera;
+
+    const feeder = this.feeders.get(nativeId);
+    if (!feeder)
+      return undefined;
+
+    camera = new BirdBuddyCamera(nativeId, this, feeder);
+    this.cameras.set(nativeId, camera);
+    return camera;
   }
 
   async releaseDevice(_id: string, nativeId: string): Promise<void> {
@@ -283,13 +294,13 @@ class BirdBuddyProvider
         void camera.sessionLost(feederId);
     });
 
+    for (const camera of this.cameras.values())
+      await camera.dispose();
+    this.cameras.clear();
+    this.feeders.clear();
+
     const nextDevices = streamable.map(feeder => {
-      const existing = this.cameras.get(feeder.id);
-      if (!existing)
-        this.cameras.set(
-          feeder.id,
-          new BirdBuddyCamera(feeder.id, this, feeder),
-        );
+      this.feeders.set(feeder.id, feeder);
       return {
         nativeId: feeder.id,
         name: feeder.name,
