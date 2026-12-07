@@ -12,6 +12,7 @@
     "prescrypted-vscode-launch": "scrypted-webpack",
     "scrypted-vscode-launch": "scrypted-deploy-debug",
     "scrypted-deploy-debug": "scrypted-deploy-debug",
+    "prescrypted-deploy": "scrypted-webpack",
     "scrypted-deploy": "scrypted-deploy",
     "scrypted-package-json": "scrypted-package-json"
   },

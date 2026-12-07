@@ -16,9 +16,11 @@ or HomeKit export. It does not use Home Assistant or a separate go2rtc service.
 
 1. Run `npm install`.
 2. Set `scrypted.debugHost` in `.vscode/settings.json`.
-3. Press **Scrypted Debugger** in VS Code and enter your Bird Buddy
+3. Run `npm run build` once.
+4. Run `npm run scrypted-deploy -- <SCRYPTED_IP>`, or press
+   **Scrypted Debugger** in VS Code and enter your Bird Buddy
    email/password in the plugin settings.
-4. Open the discovered feeder in Scrypted and disable prebuffering/recording.
+5. Open the discovered feeder in Scrypted and disable prebuffering/recording.
 
 The email/password option only works for Bird Buddy accounts that sign in
 directly. Google or Facebook-only accounts are not supported by the upstream
