@@ -4,7 +4,7 @@ A development Scrypted plugin that discovers Bird Buddy feeders and exposes
 their temporary HLS livestreams as on-demand Scrypted cameras.
 
 The published npm package is
-[`@dfiore/scrypted-bird-buddy`](https://www.npmjs.com/package/@dfiore/scrypted-bird-buddy).
+[`scrypted-bird-buddy`](https://www.npmjs.com/package/scrypted-bird-buddy).
 
 ## Status
 

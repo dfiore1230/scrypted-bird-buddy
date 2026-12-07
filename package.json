@@ -1,5 +1,5 @@
 {
-  "name": "@dfiore/scrypted-bird-buddy",
+  "name": "scrypted-bird-buddy",
   "version": "0.1.0",
   "description": "On-demand Bird Buddy livestream cameras for Scrypted",
   "license": "MIT",
