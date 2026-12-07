@@ -1,0 +1,218 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  BirdBuddyFetch,
+} from '../src/birdbuddy-client';
+import { BirdBuddySessionController } from '../src/session-controller';
+
+const controllers: BirdBuddySessionController[] = [];
+
+afterEach(() => {
+  for (const controller of controllers)
+    controller.dispose();
+  controllers.length = 0;
+});
+
+describe('BirdBuddySessionController', () => {
+  it('shares one wake request between concurrent viewers', async () => {
+    const { request, operations } = createFakeBirdBuddy();
+    const controller = trackedController(request);
+
+    const [first, second] = await Promise.all([
+      controller.start('feeder-1'),
+      controller.start('feeder-1'),
+    ]);
+
+    expect(first).toBe('https://stream.example/master.m3u8');
+    expect(second).toBe(first);
+    expect(operations.filter(operation => operation === 'start')).toHaveLength(1);
+    expect(operations.filter(operation => operation === 'check')).toHaveLength(0);
+  });
+
+  it('does not replace another feeder or the mobile app session', async () => {
+    const { request, operations } = createFakeBirdBuddy();
+    const controller = trackedController(request);
+    await controller.start('feeder-1');
+
+    await expect(controller.start('feeder-2')).rejects.toThrow(
+      'Another Bird Buddy feeder is already streaming',
+    );
+    expect(operations).not.toContain('stop');
+  });
+
+  it('stops and cools down an owned session', async () => {
+    const { request, operations } = createFakeBirdBuddy();
+    const controller = trackedController(request);
+    await controller.start('feeder-1');
+    await controller.stop('feeder-1');
+
+    expect(operations).toContain('stop');
+    expect(operations).toContain('cooldown');
+    expect(controller.isActive('feeder-1')).toBe(false);
+  });
+
+  it('stops a session whose wake was requested before it became active', async () => {
+    const { request, operations } = createDelayedFakeBirdBuddy();
+    const controller = trackedController(request);
+    const starting = controller.start('feeder-1');
+    await new Promise(resolve => setTimeout(resolve, 5));
+    const stopping = controller.stop('feeder-1');
+
+    await expect(starting).resolves.toBe(
+      'https://stream.example/master.m3u8',
+    );
+    await stopping;
+
+    expect(operations).toContain('stop');
+    expect(controller.isActive('feeder-1')).toBe(false);
+  });
+
+  it('reports invalid credentials without exposing the password', async () => {
+    const password = 'never-show-this-password';
+    const request: BirdBuddyFetch = async () => jsonResponse({
+      data: {
+        authEmailSignIn: {
+          __typename: 'Problem',
+          items: [{ field: 'password', kind: 'INVALID' }],
+        },
+      },
+    });
+    const controller = trackedController(request, password);
+
+    await expect(controller.discoverFeeders()).rejects.toThrow(
+      'Bird Buddy rejected',
+    );
+    await expect(controller.discoverFeeders()).rejects.not.toThrow(password);
+  });
+});
+
+function trackedController(
+  request: BirdBuddyFetch,
+  password = 'secret',
+): BirdBuddySessionController {
+  const controller = new BirdBuddySessionController(
+    'user@example.com',
+    password,
+    {
+      request,
+      startTimeoutSeconds: 1,
+      pollIntervalMs: 0,
+      keepaliveIntervalMs: 60_000,
+      warmupTimeoutMs: 100,
+      warmupPollIntervalMs: 0,
+    },
+  );
+  controllers.push(controller);
+  return controller;
+}
+
+function createFakeBirdBuddy() {
+  const operations: string[] = [];
+  const request: BirdBuddyFetch = async (input, init) => {
+    if (String(input).endsWith('.m3u8')) {
+      if (String(input).includes('master')) {
+        return new Response([
+          '#EXTM3U',
+          '#EXT-X-STREAM-INF:BANDWIDTH=1000',
+          'child.m3u8',
+        ].join('\n'));
+      }
+
+      return new Response([
+        '#EXTM3U',
+        '#EXTINF:1,',
+        '1.ts',
+        '#EXTINF:1,',
+        '2.ts',
+        '#EXTINF:1,',
+        '3.ts',
+      ].join('\n'));
+    }
+
+    const body = JSON.parse(String(init?.body)) as {
+      query: string;
+    };
+    if (body.query.includes('emailSignIn')) {
+      operations.push('login');
+      return jsonResponse({
+        data: {
+          authEmailSignIn: {
+            __typename: 'Auth',
+            accessToken: 'access',
+            refreshToken: 'refresh',
+          },
+        },
+      });
+    }
+    if (body.query.includes('watchingStartV2')) {
+      operations.push('start');
+      return jsonResponse({
+        data: {
+          watchingStartV2: activeResult(),
+        },
+      });
+    }
+    if (body.query.includes('watchingStartCheck')) {
+      operations.push('check');
+      return jsonResponse({
+        data: {
+          watchingStartCheck: activeResult(),
+        },
+      });
+    }
+    if (body.query.includes('watchingActiveKeep')) {
+      operations.push('keepalive');
+      return jsonResponse({
+        data: {
+          watchingActiveKeep: { state: 'ACTIVE' },
+        },
+      });
+    }
+    if (body.query.includes('watchingActiveStop')) {
+      operations.push('stop');
+      return jsonResponse({
+        data: {
+          watchingActiveStop: { imageUrls: [] },
+        },
+      });
+    }
+    if (body.query.includes('watchingCooldown')) {
+      operations.push('cooldown');
+      return jsonResponse({
+        data: {
+          watchingCooldown: { __typename: 'Success', success: true },
+        },
+      });
+    }
+
+    throw new Error(`Unexpected request: ${body.query.split('\n')[1]}`);
+  };
+  return { request, operations };
+}
+
+function createDelayedFakeBirdBuddy() {
+  const fake = createFakeBirdBuddy();
+  const request: BirdBuddyFetch = async (input, init) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (body?.query?.includes('watchingStartV2'))
+      await new Promise(resolve => setTimeout(resolve, 15));
+    return fake.request(input, init);
+  };
+  return { request, operations: fake.operations };
+}
+
+function activeResult() {
+  return {
+    __typename: 'WatchingActiveResult',
+    watching: {
+      id: 'watching-1',
+      state: 'ACTIVE',
+      streamUrl: 'https://stream.example/master.m3u8',
+    },
+  };
+}
+
+function jsonResponse(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    headers: { 'Content-Type': 'application/json' },
+  });
+}

@@ -1,0 +1,39 @@
+{
+  "name": "@dfiore1230/scrypted-bird-buddy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "On-demand Bird Buddy livestream cameras for Scrypted",
+  "license": "MIT",
+  "scripts": {
+    "build": "scrypted-webpack",
+    "test": "vitest run",
+    "prescrypted-setup-project": "scrypted-package-json",
+    "scrypted-setup-project": "scrypted-setup-project",
+    "prescrypted-vscode-launch": "scrypted-webpack",
+    "scrypted-vscode-launch": "scrypted-deploy-debug",
+    "scrypted-deploy-debug": "scrypted-deploy-debug",
+    "scrypted-deploy": "scrypted-deploy",
+    "scrypted-package-json": "scrypted-package-json"
+  },
+  "scrypted": {
+    "rollup": true,
+    "name": "Bird Buddy",
+    "type": "DeviceProvider",
+    "interfaces": [
+      "DeviceProvider",
+      "Settings"
+    ]
+  },
+  "dependencies": {
+    "@scrypted/sdk": "^0.5.66"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.15"
+  },
+  "overrides": {
+    "adm-zip": "^0.6.1",
+    "serialize-javascript": "^7.1.3"
+  }
+}
