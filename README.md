@@ -14,6 +14,8 @@ Feeders that require WebRTC are skipped.
 
 The plugin does not support continuous streaming, recording, motion analysis,
 or HomeKit export. It does not use Home Assistant or a separate go2rtc service.
+Before waking a feeder, the plugin checks Bird Buddy's current state and refuses
+states such as `DEEP_SLEEP`, `OFFLINE`, and firmware reset/update.
 
 Scrypted is told the temporary HLS input is a cloud stream, so its Rebroadcast
 plugin does not continuously prebuffer the signed URL by default. If prebuffer

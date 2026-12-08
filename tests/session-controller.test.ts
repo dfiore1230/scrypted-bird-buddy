@@ -21,6 +21,16 @@ describe('BirdBuddySessionController', () => {
     expect(WATCHING_STOP).toContain('fragment WatchingFields on Watching');
   });
 
+  it('does not wake a feeder that is in deep sleep', async () => {
+    const { request, operations } = createDeepSleepFakeBirdBuddy();
+    const controller = trackedController(request);
+
+    await expect(controller.start('feeder-1')).rejects.toThrow(
+      'feeder is asleep (DEEP_SLEEP)',
+    );
+    expect(operations).not.toContain('start');
+  });
+
   it('shares one wake request between concurrent viewers', async () => {
     const { request, operations } = createFakeBirdBuddy();
     const controller = trackedController(request);
@@ -242,6 +252,21 @@ function createFakeBirdBuddy() {
         },
       });
     }
+    if (body.query.trimStart().startsWith('query me')) {
+      return jsonResponse({
+        data: {
+          me: {
+            feeders: [
+              {
+                id: 'feeder-1',
+                name: 'Bird Buddy',
+                state: 'READY_TO_STREAM',
+              },
+            ],
+          },
+        },
+      });
+    }
     if (body.query.includes('watchingStartV2')) {
       operations.push('start');
       return jsonResponse({
@@ -304,11 +329,37 @@ function createRefusedFakeBirdBuddy() {
           },
         });
       }
+
       return jsonResponse({
         data: {
           watchingStartV2: {
             __typename: 'WatchingFailedResult',
             failedReason: 'UNSPECIFIED',
+          },
+        },
+      });
+    }
+    return fake.request(input, init);
+  };
+  return { request, operations };
+}
+
+function createDeepSleepFakeBirdBuddy() {
+  const fake = createFakeBirdBuddy();
+  const operations = fake.operations;
+  const request: BirdBuddyFetch = async (input, init) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (body?.query?.trimStart().startsWith('query me')) {
+      return jsonResponse({
+        data: {
+          me: {
+            feeders: [
+              {
+                id: 'feeder-1',
+                name: 'Bird Buddy',
+                state: 'DEEP_SLEEP',
+              },
+            ],
           },
         },
       });

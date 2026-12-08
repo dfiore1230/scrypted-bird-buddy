@@ -196,6 +196,11 @@ export class BirdBuddyClient {
     return data.me?.feeders?.filter(feeder => feeder.id && feeder.name) ?? [];
   }
 
+  async feederState(feederId: string): Promise<string | undefined> {
+    const feeders = await this.discoverFeeders();
+    return feeders.find(feeder => feeder.id === feederId)?.state;
+  }
+
   async watchingStart(feederId: string): Promise<WatchingResult> {
     const data = await this.requestGraphQL<{ watchingStartV2: WatchingResult }>(
       WATCHING_START,

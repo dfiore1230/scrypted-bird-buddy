@@ -11,6 +11,14 @@ const WARMUP_TIMEOUT_MS = 45_000;
 const WARMUP_POLL_INTERVAL_MS = 2000;
 const WARMUP_MIN_SEGMENTS = 3;
 const DEFAULT_RECOVERY_COOLDOWN_MS = 120_000;
+const NON_STREAMABLE_FEEDER_STATES = new Set([
+  'DEEP_SLEEP',
+  'OFFLINE',
+  'FIRMWARE_UPDATE',
+  'FACTORY_RESET',
+  'PENDING_FACTORY_RESET',
+  'PENDING_REMOVAL',
+]);
 
 interface SessionControllerOptions {
   startTimeoutSeconds?: number;
@@ -231,6 +239,18 @@ export class BirdBuddySessionController {
     generation: number,
   ): Promise<string> {
     this.assertStartGeneration(generation);
+    const feederState = await this.client.feederState(feederId);
+    this.assertStartGeneration(generation);
+    if (feederState && NON_STREAMABLE_FEEDER_STATES.has(feederState)) {
+      const description = feederState === 'DEEP_SLEEP'
+        ? 'asleep'
+        : feederState.toLowerCase().replaceAll('_', ' ');
+      throw new BirdBuddySessionError(
+        `The Bird Buddy feeder is ${description} (${feederState}) and cannot `
+        + 'start live video right now.',
+      );
+    }
+
     const timeoutSeconds = this.options.startTimeoutSeconds ?? 90;
     const deadline = Date.now() + timeoutSeconds * 1000;
     const variablesFeederId = feederId;
