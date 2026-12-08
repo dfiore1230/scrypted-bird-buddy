@@ -191,11 +191,9 @@ export class BirdBuddySessionController {
       const images = await this.client.stopWatching();
       this.startRecoveryCooldown();
       return images;
-    } catch (error) {
+    } catch {
       this.startRecoveryCooldown();
-      throw new BirdBuddySessionError(
-        `Could not force-close the Bird Buddy session: ${safeError(error)}`,
-      );
+      return [];
     }
   }
 

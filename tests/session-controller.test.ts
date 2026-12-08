@@ -80,6 +80,32 @@ describe('BirdBuddySessionController', () => {
     expect(controller.isActive('feeder-1')).toBe(false);
   });
 
+  it('treats reset of an already-closed session as idempotent', async () => {
+    const request: BirdBuddyFetch = async (input, init) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      if (body?.query?.includes('emailSignIn')) {
+        return jsonResponse({
+          data: {
+            authEmailSignIn: {
+              __typename: 'Auth',
+              accessToken: 'access',
+              refreshToken: 'refresh',
+            },
+          },
+        });
+      }
+      if (body?.query?.includes('watchingActiveStop')) {
+        return jsonResponse({
+          errors: [{ extensions: { code: 'NO_ACTIVE_SESSION' } }],
+        });
+      }
+      throw new Error('Unexpected request');
+    };
+    const controller = trackedController(request);
+
+    await expect(controller.resetSession('feeder-1')).resolves.toEqual([]);
+  });
+
   it('clears a stale session once and waits before retrying', async () => {
     const { request, operations } = createStaleThenActiveFakeBirdBuddy();
     const controller = trackedController(request);
