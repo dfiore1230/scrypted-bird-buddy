@@ -118,17 +118,23 @@ class BirdBuddyCamera
   async pressButton(button: string): Promise<void> {
     this.console.log(`Bird Buddy button pressed: ${button}`);
     if (button === START_BUTTON) {
+      this.console.log('Bird Buddy Start Stream requested');
       await this.turnOn();
+      this.console.log('Bird Buddy Start Stream completed');
       return;
     }
     if (button === STOP_BUTTON) {
+      this.console.log('Bird Buddy Stop Stream requested');
       await this.turnOff();
+      this.console.log('Bird Buddy Stop Stream completed');
       return;
     }
     if (button === RESTART_BUTTON) {
+      this.console.log('Bird Buddy Restart Stream requested');
       await this.turnOff();
       this.restartTimer = setTimeout(() => {
         this.restartTimer = undefined;
+        this.console.log('Bird Buddy Restart Stream continuing after recovery');
         this.turnOn().catch(error => {
           this.console.error(
             `Could not restart Bird Buddy stream: ${safeError(error)}`,
@@ -136,6 +142,7 @@ class BirdBuddyCamera
         });
       }, RESTART_DELAY_MS);
       this.restartTimer.unref?.();
+      this.console.log('Bird Buddy Restart Stream waiting 121 seconds');
       return;
     }
     throw new Error(`Unknown Bird Buddy control: ${button}`);

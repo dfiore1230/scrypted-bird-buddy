@@ -70,6 +70,19 @@ describe('BirdBuddySessionController', () => {
     expect(controller.isActive('feeder-1')).toBe(false);
   });
 
+  it('cancels a pending wake when the remote session is reset', async () => {
+    const { request, operations } = createDelayedFakeBirdBuddy();
+    const controller = trackedController(request);
+    const starting = controller.start('feeder-1');
+    await new Promise(resolve => setTimeout(resolve, 5));
+
+    await controller.resetSession('feeder-1');
+    await expect(starting).rejects.toThrow('start was cancelled');
+
+    expect(operations).toContain('stop');
+    expect(controller.isActive('feeder-1')).toBe(false);
+  });
+
   it('force-resets a remote session with no local session record', async () => {
     const { request, operations } = createFakeBirdBuddy();
     const controller = trackedController(request);

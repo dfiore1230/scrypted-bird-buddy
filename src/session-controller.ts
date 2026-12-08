@@ -41,6 +41,7 @@ export class BirdBuddySessionController {
   private keepaliveTimer?: ReturnType<typeof setInterval>;
   private keepaliveMisses = 0;
   private retryAfter = 0;
+  private startGeneration = 0;
   private readonly lostListeners = new Set<(feederId: string) => void>();
   private readonly request: BirdBuddyFetch;
   private readonly pollIntervalMs: number;
@@ -80,19 +81,23 @@ export class BirdBuddySessionController {
   }
 
   async start(feederId: string): Promise<string> {
+    const generation = this.startGeneration;
     if (Date.now() < this.retryAfter) {
       if (this.startPromise && this.startingFeederId === feederId)
         return this.startPromise;
 
       const waitMs = this.retryAfter - Date.now();
       this.startingFeederId = feederId;
-      this.startPromise = delay(waitMs).then(() =>
-        this.startNewSession(feederId, true));
+      const pending = delay(waitMs).then(() =>
+        this.startNewSession(feederId, true, generation));
+      this.startPromise = pending;
       try {
-        return await this.startPromise;
+        return await pending;
       } finally {
-        this.startPromise = undefined;
-        this.startingFeederId = undefined;
+        if (this.startPromise === pending) {
+          this.startPromise = undefined;
+          this.startingFeederId = undefined;
+        }
       }
     }
 
@@ -109,7 +114,7 @@ export class BirdBuddySessionController {
       await this.resetRemoteSession();
       this.startRecoveryCooldown();
       await this.waitForRecovery();
-      return this.startNewSession(feederId, false);
+      return this.startNewSession(feederId, false, generation);
     }
 
     if (this.active) {
@@ -128,12 +133,15 @@ export class BirdBuddySessionController {
       }
 
     this.startingFeederId = feederId;
-    this.startPromise = this.startNewSession(feederId, true);
+    const pending = this.startNewSession(feederId, true, generation);
+    this.startPromise = pending;
     try {
-      return await this.startPromise;
+      return await pending;
     } finally {
-      this.startPromise = undefined;
-      this.startingFeederId = undefined;
+      if (this.startPromise === pending) {
+        this.startPromise = undefined;
+        this.startingFeederId = undefined;
+      }
     }
   }
 
@@ -184,7 +192,15 @@ export class BirdBuddySessionController {
     }
   }
 
-  async resetSession(_feederId: string): Promise<string[]> {
+  async resetSession(
+    _feederId: string,
+    cancelPendingStart = true,
+  ): Promise<string[]> {
+    if (cancelPendingStart) {
+      this.startGeneration += 1;
+      this.startPromise = undefined;
+      this.startingFeederId = undefined;
+    }
     this.cancelKeepalive();
     this.active = undefined;
     try {
@@ -204,11 +220,14 @@ export class BirdBuddySessionController {
   private async startNewSession(
     feederId: string,
     recoverWithoutUrl: boolean,
+    generation: number,
   ): Promise<string> {
+    this.assertStartGeneration(generation);
     const timeoutSeconds = this.options.startTimeoutSeconds ?? 90;
     const deadline = Date.now() + timeoutSeconds * 1000;
     const variablesFeederId = feederId;
     let result = await this.client.watchingStart(variablesFeederId);
+    this.assertStartGeneration(generation);
     let activeWithoutUrl = 0;
 
     while (true) {
@@ -216,13 +235,15 @@ export class BirdBuddySessionController {
         result.__typename === 'WatchingActiveResult'
         && result.watching?.streamUrl
       ) {
+        const streamUrl = result.watching.streamUrl;
         this.active = {
           feederId,
-          streamUrl: result.watching.streamUrl,
+          streamUrl,
         };
         this.startKeepalive();
-        await this.waitForPlaylist(this.active.streamUrl);
-        return this.active.streamUrl;
+        await this.waitForPlaylist(streamUrl);
+        this.assertStartGeneration(generation);
+        return streamUrl;
       }
 
       if (result.__typename === 'WatchingActiveResult') {
@@ -232,7 +253,7 @@ export class BirdBuddySessionController {
             await this.resetRemoteSession();
             this.startRecoveryCooldown();
             await this.waitForRecovery();
-            return this.startNewSession(feederId, false);
+            return this.startNewSession(feederId, false, generation);
           }
           throw new BirdBuddySessionError(
             'Bird Buddy reports an active session without a stream URL. '
@@ -249,7 +270,7 @@ export class BirdBuddySessionController {
           this.startRecoveryCooldown();
           if (recoverWithoutUrl) {
             await this.waitForRecovery();
-            return this.startNewSession(feederId, false);
+            return this.startNewSession(feederId, false, generation);
           }
         }
         try {
@@ -272,11 +293,20 @@ export class BirdBuddySessionController {
 
       await delay(this.pollIntervalMs);
       result = await this.client.watchingStartCheck(variablesFeederId);
+      this.assertStartGeneration(generation);
     }
   }
 
   private async resetRemoteSession(): Promise<void> {
-    await this.resetSession('');
+    await this.resetSession('', false);
+  }
+
+  private assertStartGeneration(generation: number): void {
+    if (generation !== this.startGeneration) {
+      throw new BirdBuddySessionError(
+        'The Bird Buddy stream start was cancelled.',
+      );
+    }
   }
 
   private startRecoveryCooldown(): void {
