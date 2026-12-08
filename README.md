@@ -40,8 +40,9 @@ API flow.
 - A manual On/Off control is available.
 - Native **Start Stream**, **Stop Stream**, and **Restart Stream** buttons are
   available on the Bird Buddy camera.
-- Stop marks the camera offline so dependent WebRTC/rebroadcast viewers
-  disconnect. Restart waits for Bird Buddy's two-minute recovery window.
+- Stop force-closes the account-level Bird Buddy session, including one owned
+  by another Bird Buddy client. Restart waits for the two-minute recovery
+  window and then takes over the session.
 - Sessions are shared by concurrent viewers.
 - Only one feeder can own the account-level Bird Buddy session at a time.
 - The default five-minute timer stops the feeder.

@@ -108,10 +108,8 @@ export class BirdBuddySessionController {
       this.active = undefined;
       await this.resetRemoteSession();
       this.startRecoveryCooldown();
-      throw new BirdBuddySessionError(
-        'Cleared an expired Bird Buddy session. The feeder needs two minutes '
-        + 'to recover before live view can start again.',
-      );
+      await this.waitForRecovery();
+      return this.startNewSession(feederId, false);
     }
 
     if (this.active) {
@@ -186,6 +184,21 @@ export class BirdBuddySessionController {
     }
   }
 
+  async resetSession(_feederId: string): Promise<string[]> {
+    this.cancelKeepalive();
+    this.active = undefined;
+    try {
+      const images = await this.client.stopWatching();
+      this.startRecoveryCooldown();
+      return images;
+    } catch (error) {
+      this.startRecoveryCooldown();
+      throw new BirdBuddySessionError(
+        `Could not force-close the Bird Buddy session: ${safeError(error)}`,
+      );
+    }
+  }
+
   dispose(): void {
     this.cancelKeepalive();
   }
@@ -220,10 +233,8 @@ export class BirdBuddySessionController {
           if (recoverWithoutUrl) {
             await this.resetRemoteSession();
             this.startRecoveryCooldown();
-            throw new BirdBuddySessionError(
-              'Cleared a stale Bird Buddy session. The feeder needs two '
-              + 'minutes to recover before live view can start again.',
-            );
+            await this.waitForRecovery();
+            return this.startNewSession(feederId, false);
           }
           throw new BirdBuddySessionError(
             'Bird Buddy reports an active session without a stream URL. '
@@ -233,8 +244,16 @@ export class BirdBuddySessionController {
       }
 
       if (result.__typename === 'WatchingFailedResult') {
-        if (result.failedReason === 'UNSPECIFIED')
+        if (result.failedReason === 'UNSPECIFIED') {
+          if (recoverWithoutUrl) {
+            await this.resetRemoteSession();
+          }
           this.startRecoveryCooldown();
+          if (recoverWithoutUrl) {
+            await this.waitForRecovery();
+            return this.startNewSession(feederId, false);
+          }
+        }
         try {
           await this.client.coolDown();
         } catch {
@@ -259,15 +278,17 @@ export class BirdBuddySessionController {
   }
 
   private async resetRemoteSession(): Promise<void> {
-    try {
-      await this.client.stopWatching();
-    } catch {
-      // Starting again will report a readable error if the stale session remains.
-    }
+    await this.resetSession('');
   }
 
   private startRecoveryCooldown(): void {
     this.retryAfter = Date.now() + this.recoveryCooldownMs;
+  }
+
+  private async waitForRecovery(): Promise<void> {
+    const waitMs = Math.max(0, this.retryAfter - Date.now());
+    if (waitMs)
+      await delay(waitMs);
   }
 
   private startKeepalive(): void {

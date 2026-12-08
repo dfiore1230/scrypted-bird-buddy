@@ -70,13 +70,20 @@ describe('BirdBuddySessionController', () => {
     expect(controller.isActive('feeder-1')).toBe(false);
   });
 
+  it('force-resets a remote session with no local session record', async () => {
+    const { request, operations } = createFakeBirdBuddy();
+    const controller = trackedController(request);
+
+    await controller.resetSession('feeder-1');
+
+    expect(operations).toContain('stop');
+    expect(controller.isActive('feeder-1')).toBe(false);
+  });
+
   it('clears a stale session once and waits before retrying', async () => {
     const { request, operations } = createStaleThenActiveFakeBirdBuddy();
     const controller = trackedController(request);
 
-    await expect(controller.start('feeder-1')).rejects.toThrow(
-      'Cleared a stale Bird Buddy session',
-    );
     await expect(controller.start('feeder-1')).resolves.toBe(
       'https://stream.example/master.m3u8',
     );
@@ -100,15 +107,14 @@ describe('BirdBuddySessionController', () => {
     const { request, operations } = createRefusedFakeBirdBuddy();
     const controller = trackedController(request);
 
-    await expect(controller.start('feeder-1')).rejects.toThrow('UNSPECIFIED');
     const retry = controller.start('feeder-1');
     await new Promise(resolve => setTimeout(resolve, 20));
     expect(operations.filter(operation => operation === 'start')).toHaveLength(1);
-    await expect(retry).rejects.toThrow(
-      'UNSPECIFIED',
+    await expect(retry).resolves.toBe(
+      'https://stream.example/master.m3u8',
     );
     expect(operations.filter(operation => operation === 'start')).toHaveLength(2);
-    expect(operations).toContain('cooldown');
+    expect(operations).toContain('stop');
   });
 
   it('reports invalid credentials without exposing the password', async () => {
@@ -238,10 +244,19 @@ function createFakeBirdBuddy() {
 function createRefusedFakeBirdBuddy() {
   const fake = createFakeBirdBuddy();
   const operations = fake.operations;
+  let starts = 0;
   const request: BirdBuddyFetch = async (input, init) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     if (body?.query?.includes('watchingStartV2')) {
+      starts += 1;
       operations.push('start');
+      if (starts > 1) {
+        return jsonResponse({
+          data: {
+            watchingStartV2: activeResult(),
+          },
+        });
+      }
       return jsonResponse({
         data: {
           watchingStartV2: {

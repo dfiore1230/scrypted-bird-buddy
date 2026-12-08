@@ -61,7 +61,6 @@ class BirdBuddyCamera
   ) {
     super(nativeId);
     this.on = false;
-    this.online = true;
     this.buttons = [
       START_BUTTON,
       STOP_BUTTON,
@@ -82,7 +81,6 @@ class BirdBuddyCamera
     const controller = this.provider.requireController();
     try {
       const streamUrl = await controller.start(this.feeder.id);
-      this.setOnline(true);
       this.setOn(true);
       this.scheduleAutoOff();
 
@@ -93,7 +91,6 @@ class BirdBuddyCamera
       };
       return mediaManager.createFFmpegMediaObject(input);
     } catch (error) {
-      this.setOnline(false);
       this.setOn(false);
       throw error;
     }
@@ -103,17 +100,15 @@ class BirdBuddyCamera
     this.cancelRestart();
     const controller = this.provider.requireController();
     await controller.start(this.feeder.id);
-    this.setOnline(true);
     this.setOn(true);
     this.scheduleAutoOff();
   }
 
   async turnOff(): Promise<void> {
     this.cancelRestart();
-    this.setOnline(false);
     this.cancelAutoOff();
     try {
-      await this.provider.requireController().stop(this.feeder.id);
+      await this.provider.requireController().resetSession(this.feeder.id);
     } finally {
       this.setOn(false);
     }
@@ -147,7 +142,6 @@ class BirdBuddyCamera
   async sessionLost(feederId: string): Promise<void> {
     if (feederId !== this.feeder.id)
       return;
-    this.setOnline(false);
     this.cancelAutoOff();
     this.cancelRestart();
     this.setOn(false);
@@ -156,7 +150,6 @@ class BirdBuddyCamera
   async dispose(): Promise<void> {
     this.cancelAutoOff();
     this.cancelRestart();
-    this.setOnline(false);
     if (this.provider.controller?.isActive(this.feeder.id)) {
       await this.provider.controller.stop(this.feeder.id);
     }
@@ -194,10 +187,6 @@ class BirdBuddyCamera
     this.onDeviceEvent(ScryptedInterface.OnOff, value);
   }
 
-  private setOnline(value: boolean): void {
-    this.online = value;
-    this.onDeviceEvent(ScryptedInterface.Online, value);
-  }
 }
 
 class BirdBuddyProvider
@@ -377,7 +366,6 @@ class BirdBuddyProvider
           ScryptedInterface.OnOff,
           ScryptedInterface.Buttons,
           ScryptedInterface.PressButtons,
-          ScryptedInterface.Online,
         ],
       };
     });
