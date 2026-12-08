@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   BirdBuddyFetch,
+  WATCHING_KEEP,
+  WATCHING_STOP,
 } from '../src/birdbuddy-client';
 import { BirdBuddySessionController } from '../src/session-controller';
 
@@ -13,6 +15,12 @@ afterEach(() => {
 });
 
 describe('BirdBuddySessionController', () => {
+  it('uses Bird Buddy watching fragments for stop and keepalive', () => {
+    expect(WATCHING_KEEP).toContain('...WatchingFields');
+    expect(WATCHING_STOP).toContain('...WatchingFields');
+    expect(WATCHING_STOP).toContain('fragment WatchingFields on Watching');
+  });
+
   it('shares one wake request between concurrent viewers', async () => {
     const { request, operations } = createFakeBirdBuddy();
     const controller = trackedController(request);

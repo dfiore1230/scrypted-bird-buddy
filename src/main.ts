@@ -119,6 +119,9 @@ class BirdBuddyCamera
     this.console.log(`Bird Buddy button pressed: ${button}`);
     if (button === START_BUTTON) {
       this.console.log('Bird Buddy Start Stream requested');
+      this.console.log(
+        'Bird Buddy start may remain pending for the 120 second cooldown.',
+      );
       await this.turnOn();
       this.console.log('Bird Buddy Start Stream completed');
       return;

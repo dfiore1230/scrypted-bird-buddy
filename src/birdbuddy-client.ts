@@ -77,21 +77,29 @@ ${watchingResultSelection()}
 export const WATCHING_KEEP = `
 mutation watchingActiveKeep {
   watchingActiveKeep {
-    id
-    state
+    ...WatchingFields
     __typename
   }
+}
+fragment WatchingFields on Watching {
+  id
+  state
+  __typename
 }
 `;
 
 export const WATCHING_STOP = `
 mutation watchingActiveStop {
   watchingActiveStop {
-    id
-    state
+    ...WatchingFields
     imageUrls
     __typename
   }
+}
+fragment WatchingFields on Watching {
+  id
+  state
+  __typename
 }
 `;
 
