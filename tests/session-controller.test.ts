@@ -66,15 +66,18 @@ describe('BirdBuddySessionController', () => {
     expect(controller.isActive('feeder-1')).toBe(false);
   });
 
-  it('clears one stale active session that never provides a URL', async () => {
+  it('clears a stale session once and waits before retrying', async () => {
     const { request, operations } = createStaleThenActiveFakeBirdBuddy();
     const controller = trackedController(request);
 
-    await expect(controller.start('feeder-1')).resolves.toBe(
-      'https://stream.example/master.m3u8',
+    await expect(controller.start('feeder-1')).rejects.toThrow(
+      'Cleared a stale Bird Buddy session',
+    );
+    await expect(controller.start('feeder-1')).rejects.toThrow(
+      'Bird Buddy is recovering',
     );
     expect(operations.filter(operation => operation === 'stop')).toHaveLength(1);
-    expect(operations.filter(operation => operation === 'start')).toHaveLength(2);
+    expect(operations.filter(operation => operation === 'start')).toHaveLength(1);
   });
 
   it('refreshes a stale local stream URL before returning it', async () => {
@@ -85,8 +88,20 @@ describe('BirdBuddySessionController', () => {
     await expect(controller.start('feeder-1')).resolves.toBe(
       'https://stream.example/fresh.m3u8',
     );
-    expect(operations.filter(operation => operation === 'stop')).toHaveLength(1);
-    expect(operations.filter(operation => operation === 'start')).toHaveLength(2);
+    expect(operations.filter(operation => operation === 'stop')).toHaveLength(0);
+    expect(operations.filter(operation => operation === 'start')).toHaveLength(1);
+  });
+
+  it('backs off after an unspecified server refusal', async () => {
+    const { request, operations } = createRefusedFakeBirdBuddy();
+    const controller = trackedController(request);
+
+    await expect(controller.start('feeder-1')).rejects.toThrow('UNSPECIFIED');
+    await expect(controller.start('feeder-1')).rejects.toThrow(
+      'Bird Buddy is recovering',
+    );
+    expect(operations.filter(operation => operation === 'start')).toHaveLength(1);
+    expect(operations).toContain('cooldown');
   });
 
   it('reports invalid credentials without exposing the password', async () => {
@@ -122,6 +137,7 @@ function trackedController(
       keepaliveIntervalMs: 60_000,
       warmupTimeoutMs: 100,
       warmupPollIntervalMs: 0,
+      recoveryCooldownMs: 100,
     },
   );
   controllers.push(controller);
@@ -212,6 +228,27 @@ function createFakeBirdBuddy() {
   return { request, operations };
 }
 
+function createRefusedFakeBirdBuddy() {
+  const fake = createFakeBirdBuddy();
+  const operations = fake.operations;
+  const request: BirdBuddyFetch = async (input, init) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (body?.query?.includes('watchingStartV2')) {
+      operations.push('start');
+      return jsonResponse({
+        data: {
+          watchingStartV2: {
+            __typename: 'WatchingFailedResult',
+            failedReason: 'UNSPECIFIED',
+          },
+        },
+      });
+    }
+    return fake.request(input, init);
+  };
+  return { request, operations };
+}
+
 function createDelayedFakeBirdBuddy() {
   const fake = createFakeBirdBuddy();
   const request: BirdBuddyFetch = async (input, init) => {
@@ -264,9 +301,7 @@ function createExpiredUrlFakeBirdBuddy() {
       operations.push('start');
       return jsonResponse({
         data: {
-          watchingStartV2: starts === 1
-            ? activeResult()
-            : activeResult('https://stream.example/fresh.m3u8'),
+          watchingStartV2: activeResult(),
         },
       });
     }
@@ -274,9 +309,9 @@ function createExpiredUrlFakeBirdBuddy() {
       operations.push('check');
       return jsonResponse({
         data: {
-          watchingStartCheck: starts === 1
-            ? activeWithoutUrlResult()
-            : activeResult('https://stream.example/fresh.m3u8'),
+          watchingStartCheck: activeResult(
+            'https://stream.example/fresh.m3u8',
+          ),
         },
       });
     }

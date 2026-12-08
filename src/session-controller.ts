@@ -10,6 +10,7 @@ const KEEPALIVE_MISSES_BEFORE_LOST = 3;
 const WARMUP_TIMEOUT_MS = 45_000;
 const WARMUP_POLL_INTERVAL_MS = 2000;
 const WARMUP_MIN_SEGMENTS = 3;
+const DEFAULT_RECOVERY_COOLDOWN_MS = 120_000;
 
 interface SessionControllerOptions {
   startTimeoutSeconds?: number;
@@ -18,6 +19,7 @@ interface SessionControllerOptions {
   keepaliveIntervalMs?: number;
   warmupTimeoutMs?: number;
   warmupPollIntervalMs?: number;
+  recoveryCooldownMs?: number;
 }
 
 interface ActiveSession {
@@ -38,12 +40,14 @@ export class BirdBuddySessionController {
   private startingFeederId?: string;
   private keepaliveTimer?: ReturnType<typeof setInterval>;
   private keepaliveMisses = 0;
+  private retryAfter = 0;
   private readonly lostListeners = new Set<(feederId: string) => void>();
   private readonly request: BirdBuddyFetch;
   private readonly pollIntervalMs: number;
   private readonly keepaliveIntervalMs: number;
   private readonly warmupTimeoutMs: number;
   private readonly warmupPollIntervalMs: number;
+  private readonly recoveryCooldownMs: number;
 
   constructor(
     email: string,
@@ -58,6 +62,8 @@ export class BirdBuddySessionController {
     this.warmupTimeoutMs = options.warmupTimeoutMs ?? WARMUP_TIMEOUT_MS;
     this.warmupPollIntervalMs =
       options.warmupPollIntervalMs ?? WARMUP_POLL_INTERVAL_MS;
+    this.recoveryCooldownMs =
+      options.recoveryCooldownMs ?? DEFAULT_RECOVERY_COOLDOWN_MS;
   }
 
   async discoverFeeders() {
@@ -74,6 +80,13 @@ export class BirdBuddySessionController {
   }
 
   async start(feederId: string): Promise<string> {
+    if (Date.now() < this.retryAfter) {
+      const seconds = Math.ceil((this.retryAfter - Date.now()) / 1000);
+      throw new BirdBuddySessionError(
+        `Bird Buddy is recovering. Try the live view again in ${seconds} seconds.`,
+      );
+    }
+
     if (this.active?.feederId === feederId) {
       const refreshed = await this.client.watchingStartCheck(feederId);
       const freshUrl = refreshed.watching?.streamUrl;
@@ -85,7 +98,11 @@ export class BirdBuddySessionController {
       this.cancelKeepalive();
       this.active = undefined;
       await this.resetRemoteSession();
-      return this.startNewSession(feederId, true);
+      this.startRecoveryCooldown();
+      throw new BirdBuddySessionError(
+        'Cleared an expired Bird Buddy session. The feeder needs two minutes '
+        + 'to recover before live view can start again.',
+      );
     }
 
     if (this.active) {
@@ -191,8 +208,11 @@ export class BirdBuddySessionController {
         if (activeWithoutUrl >= ACTIVE_WITHOUT_URL_LIMIT) {
           if (recoverWithoutUrl) {
             await this.resetRemoteSession();
-            await delay(this.pollIntervalMs);
-            return this.startNewSession(feederId, false);
+            this.startRecoveryCooldown();
+            throw new BirdBuddySessionError(
+              'Cleared a stale Bird Buddy session. The feeder needs two '
+              + 'minutes to recover before live view can start again.',
+            );
           }
           throw new BirdBuddySessionError(
             'Bird Buddy reports an active session without a stream URL. '
@@ -202,6 +222,13 @@ export class BirdBuddySessionController {
       }
 
       if (result.__typename === 'WatchingFailedResult') {
+        if (result.failedReason === 'UNSPECIFIED')
+          this.startRecoveryCooldown();
+        try {
+          await this.client.coolDown();
+        } catch {
+          // The refusal remains actionable even if cooldown reporting fails.
+        }
         throw new BirdBuddySessionError(
           result.failedReason
             ? `Bird Buddy refused the stream: ${result.failedReason}.`
@@ -226,6 +253,10 @@ export class BirdBuddySessionController {
     } catch {
       // Starting again will report a readable error if the stale session remains.
     }
+  }
+
+  private startRecoveryCooldown(): void {
+    this.retryAfter = Date.now() + this.recoveryCooldownMs;
   }
 
   private startKeepalive(): void {
