@@ -1,8 +1,10 @@
 import sdk, {
+  Buttons,
   DeviceProvider,
   FFmpegInput,
   MediaObject,
   OnOff,
+  PressButtons,
   RequestMediaStreamOptions,
   ResponseMediaStreamOptions,
   ScryptedDeviceBase,
@@ -29,12 +31,17 @@ const AUTO_OFF_KEY = 'autoOffSeconds';
 const START_TIMEOUT_KEY = 'startTimeoutSeconds';
 const DEFAULT_AUTO_OFF_SECONDS = 300;
 const DEFAULT_START_TIMEOUT_SECONDS = 90;
+const RESTART_DELAY_MS = 121_000;
+const START_BUTTON = 'Start Stream';
+const STOP_BUTTON = 'Stop Stream';
+const RESTART_BUTTON = 'Restart Stream';
 
 class BirdBuddyCamera
   extends ScryptedDeviceBase
-  implements VideoCamera, OnOff
+  implements VideoCamera, OnOff, Buttons, PressButtons
 {
   private autoOffTimer?: ReturnType<typeof setTimeout>;
+  private restartTimer?: ReturnType<typeof setTimeout>;
   private readonly streamOptions: ResponseMediaStreamOptions = {
     id: 'live',
     name: 'Live',
@@ -54,6 +61,12 @@ class BirdBuddyCamera
   ) {
     super(nativeId);
     this.on = false;
+    this.online = true;
+    this.buttons = [
+      START_BUTTON,
+      STOP_BUTTON,
+      RESTART_BUTTON,
+    ];
   }
 
   async getVideoStreamOptions(): Promise<ResponseMediaStreamOptions[]> {
@@ -69,6 +82,7 @@ class BirdBuddyCamera
     const controller = this.provider.requireController();
     try {
       const streamUrl = await controller.start(this.feeder.id);
+      this.setOnline(true);
       this.setOn(true);
       this.scheduleAutoOff();
 
@@ -79,33 +93,70 @@ class BirdBuddyCamera
       };
       return mediaManager.createFFmpegMediaObject(input);
     } catch (error) {
+      this.setOnline(false);
       this.setOn(false);
       throw error;
     }
   }
 
   async turnOn(): Promise<void> {
+    this.cancelRestart();
     const controller = this.provider.requireController();
     await controller.start(this.feeder.id);
+    this.setOnline(true);
     this.setOn(true);
     this.scheduleAutoOff();
   }
 
   async turnOff(): Promise<void> {
+    this.cancelRestart();
+    this.setOnline(false);
     this.cancelAutoOff();
-    await this.provider.requireController().stop(this.feeder.id);
-    this.setOn(false);
+    try {
+      await this.provider.requireController().stop(this.feeder.id);
+    } finally {
+      this.setOn(false);
+    }
+  }
+
+  async pressButton(button: string): Promise<void> {
+    if (button === START_BUTTON) {
+      await this.turnOn();
+      return;
+    }
+    if (button === STOP_BUTTON) {
+      await this.turnOff();
+      return;
+    }
+    if (button === RESTART_BUTTON) {
+      await this.turnOff();
+      this.restartTimer = setTimeout(() => {
+        this.restartTimer = undefined;
+        this.turnOn().catch(error => {
+          this.console.error(
+            `Could not restart Bird Buddy stream: ${safeError(error)}`,
+          );
+        });
+      }, RESTART_DELAY_MS);
+      this.restartTimer.unref?.();
+      return;
+    }
+    throw new Error(`Unknown Bird Buddy control: ${button}`);
   }
 
   async sessionLost(feederId: string): Promise<void> {
     if (feederId !== this.feeder.id)
       return;
+    this.setOnline(false);
     this.cancelAutoOff();
+    this.cancelRestart();
     this.setOn(false);
   }
 
   async dispose(): Promise<void> {
     this.cancelAutoOff();
+    this.cancelRestart();
+    this.setOnline(false);
     if (this.provider.controller?.isActive(this.feeder.id)) {
       await this.provider.controller.stop(this.feeder.id);
     }
@@ -131,9 +182,21 @@ class BirdBuddyCamera
     this.autoOffTimer = undefined;
   }
 
+  private cancelRestart(): void {
+    if (!this.restartTimer)
+      return;
+    clearTimeout(this.restartTimer);
+    this.restartTimer = undefined;
+  }
+
   private setOn(value: boolean): void {
     this.on = value;
     this.onDeviceEvent(ScryptedInterface.OnOff, value);
+  }
+
+  private setOnline(value: boolean): void {
+    this.online = value;
+    this.onDeviceEvent(ScryptedInterface.Online, value);
   }
 }
 
@@ -312,6 +375,9 @@ class BirdBuddyProvider
         interfaces: [
           ScryptedInterface.VideoCamera,
           ScryptedInterface.OnOff,
+          ScryptedInterface.Buttons,
+          ScryptedInterface.PressButtons,
+          ScryptedInterface.Online,
         ],
       };
     });

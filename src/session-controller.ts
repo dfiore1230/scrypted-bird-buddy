@@ -162,6 +162,7 @@ export class BirdBuddySessionController {
     try {
       const images = await this.client.stopWatching();
       await this.client.coolDown();
+      this.startRecoveryCooldown();
       return images;
     } catch (error) {
       try {
@@ -169,6 +170,7 @@ export class BirdBuddySessionController {
       } catch {
         // The keepalive is already cancelled, so the server session will expire.
       }
+      this.startRecoveryCooldown();
       throw new BirdBuddySessionError(
         `Could not cleanly stop ${ownedSession.feederId}: ${safeError(error)}`,
       );

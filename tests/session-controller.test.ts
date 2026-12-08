@@ -48,6 +48,9 @@ describe('BirdBuddySessionController', () => {
     expect(operations).toContain('stop');
     expect(operations).toContain('cooldown');
     expect(controller.isActive('feeder-1')).toBe(false);
+    await expect(controller.start('feeder-1')).rejects.toThrow(
+      'Bird Buddy is recovering',
+    );
   });
 
   it('stops a session whose wake was requested before it became active', async () => {
