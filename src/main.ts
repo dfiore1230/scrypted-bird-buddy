@@ -61,6 +61,7 @@ class BirdBuddyCamera
   ) {
     super(nativeId);
     this.on = false;
+    this.online = true;
     this.buttons = [
       START_BUTTON,
       STOP_BUTTON,
@@ -115,6 +116,7 @@ class BirdBuddyCamera
   }
 
   async pressButton(button: string): Promise<void> {
+    this.console.log(`Bird Buddy button pressed: ${button}`);
     if (button === START_BUTTON) {
       await this.turnOn();
       return;
