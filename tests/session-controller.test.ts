@@ -150,13 +150,13 @@ describe('BirdBuddySessionController', () => {
     expect(operations.filter(operation => operation === 'start')).toHaveLength(1);
   });
 
-  it('backs off after an unspecified server refusal', async () => {
+  it('retries immediately after successfully resetting a refusal', async () => {
     const { request, operations } = createRefusedFakeBirdBuddy();
     const controller = trackedController(request);
 
     const retry = controller.start('feeder-1');
     await new Promise(resolve => setTimeout(resolve, 20));
-    expect(operations.filter(operation => operation === 'start')).toHaveLength(1);
+    expect(operations.filter(operation => operation === 'start')).toHaveLength(2);
     await expect(retry).resolves.toBe(
       'https://stream.example/master.m3u8',
     );

@@ -75,6 +75,15 @@ export class BirdBuddySessionController {
     return this.active?.feederId === feederId;
   }
 
+  hasPendingStart(feederId: string): boolean {
+    return this.startPromise !== undefined
+      && this.startingFeederId === feederId;
+  }
+
+  getRecoveryWaitMs(): number {
+    return Math.max(0, this.retryAfter - Date.now());
+  }
+
   addLostListener(listener: (feederId: string) => void): () => void {
     this.lostListeners.add(listener);
     return () => this.lostListeners.delete(listener);
@@ -112,7 +121,6 @@ export class BirdBuddySessionController {
       this.cancelKeepalive();
       this.active = undefined;
       await this.resetRemoteSession();
-      this.startRecoveryCooldown();
       await this.waitForRecovery();
       return this.startNewSession(feederId, false, generation);
     }
@@ -205,7 +213,7 @@ export class BirdBuddySessionController {
     this.active = undefined;
     try {
       const images = await this.client.stopWatching();
-      this.startRecoveryCooldown();
+      this.retryAfter = 0;
       return images;
     } catch {
       this.startRecoveryCooldown();
@@ -251,7 +259,6 @@ export class BirdBuddySessionController {
         if (activeWithoutUrl >= ACTIVE_WITHOUT_URL_LIMIT) {
           if (recoverWithoutUrl) {
             await this.resetRemoteSession();
-            this.startRecoveryCooldown();
             await this.waitForRecovery();
             return this.startNewSession(feederId, false, generation);
           }
@@ -267,7 +274,6 @@ export class BirdBuddySessionController {
           if (recoverWithoutUrl) {
             await this.resetRemoteSession();
           }
-          this.startRecoveryCooldown();
           if (recoverWithoutUrl) {
             await this.waitForRecovery();
             return this.startNewSession(feederId, false, generation);

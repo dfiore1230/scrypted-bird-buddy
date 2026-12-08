@@ -31,7 +31,7 @@ const AUTO_OFF_KEY = 'autoOffSeconds';
 const START_TIMEOUT_KEY = 'startTimeoutSeconds';
 const DEFAULT_AUTO_OFF_SECONDS = 300;
 const DEFAULT_START_TIMEOUT_SECONDS = 90;
-const RESTART_DELAY_MS = 121_000;
+const RESTART_DELAY_BUFFER_MS = 1000;
 const START_BUTTON = 'Start Stream';
 const STOP_BUTTON = 'Stop Stream';
 const RESTART_BUTTON = 'Restart Stream';
@@ -134,18 +134,33 @@ class BirdBuddyCamera
     }
     if (button === RESTART_BUTTON) {
       this.console.log('Bird Buddy Restart Stream requested');
-      await this.turnOff();
+      this.cancelRestart();
+      this.cancelAutoOff();
+      this.setOn(false);
+      const controller = this.provider.requireController();
+      const hadPendingStart = controller.hasPendingStart(this.feeder.id);
+      await controller.resetSession(this.feeder.id, false);
+      const waitMs =
+        controller.getRecoveryWaitMs() + RESTART_DELAY_BUFFER_MS;
+      if (hadPendingStart) {
+        this.console.log(
+          'Bird Buddy Restart Stream continues the existing viewer request.',
+        );
+        return;
+      }
       this.restartTimer = setTimeout(() => {
         this.restartTimer = undefined;
-        this.console.log('Bird Buddy Restart Stream continuing after recovery');
+        this.console.log('Bird Buddy Restart Stream continuing');
         this.turnOn().catch(error => {
           this.console.error(
             `Could not restart Bird Buddy stream: ${safeError(error)}`,
           );
         });
-      }, RESTART_DELAY_MS);
+      }, waitMs);
       this.restartTimer.unref?.();
-      this.console.log('Bird Buddy Restart Stream waiting 121 seconds');
+      this.console.log(
+        `Bird Buddy Restart Stream waiting ${Math.ceil(waitMs / 1000)} seconds`,
+      );
       return;
     }
     throw new Error(`Unknown Bird Buddy control: ${button}`);
