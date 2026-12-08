@@ -66,6 +66,29 @@ describe('BirdBuddySessionController', () => {
     expect(controller.isActive('feeder-1')).toBe(false);
   });
 
+  it('clears one stale active session that never provides a URL', async () => {
+    const { request, operations } = createStaleThenActiveFakeBirdBuddy();
+    const controller = trackedController(request);
+
+    await expect(controller.start('feeder-1')).resolves.toBe(
+      'https://stream.example/master.m3u8',
+    );
+    expect(operations.filter(operation => operation === 'stop')).toHaveLength(1);
+    expect(operations.filter(operation => operation === 'start')).toHaveLength(2);
+  });
+
+  it('refreshes a stale local stream URL before returning it', async () => {
+    const { request, operations } = createExpiredUrlFakeBirdBuddy();
+    const controller = trackedController(request);
+    await controller.start('feeder-1');
+
+    await expect(controller.start('feeder-1')).resolves.toBe(
+      'https://stream.example/fresh.m3u8',
+    );
+    expect(operations.filter(operation => operation === 'stop')).toHaveLength(1);
+    expect(operations.filter(operation => operation === 'start')).toHaveLength(2);
+  });
+
   it('reports invalid credentials without exposing the password', async () => {
     const password = 'never-show-this-password';
     const request: BirdBuddyFetch = async () => jsonResponse({
@@ -200,13 +223,90 @@ function createDelayedFakeBirdBuddy() {
   return { request, operations: fake.operations };
 }
 
-function activeResult() {
+function createStaleThenActiveFakeBirdBuddy() {
+  const fake = createFakeBirdBuddy();
+  const operations = fake.operations;
+  let starts = 0;
+  const request: BirdBuddyFetch = async (input, init) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (body?.query?.includes('watchingStartV2')) {
+      starts += 1;
+      operations.push('start');
+      return jsonResponse({
+        data: {
+          watchingStartV2: starts === 1
+            ? activeWithoutUrlResult()
+            : activeResult(),
+        },
+      });
+    }
+    if (body?.query?.includes('watchingStartCheck')) {
+      operations.push('check');
+      return jsonResponse({
+        data: {
+          watchingStartCheck: activeWithoutUrlResult(),
+        },
+      });
+    }
+    return fake.request(input, init);
+  };
+  return { request, operations };
+}
+
+function createExpiredUrlFakeBirdBuddy() {
+  const fake = createFakeBirdBuddy();
+  const operations = fake.operations;
+  let starts = 0;
+  const request: BirdBuddyFetch = async (input, init) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (body?.query?.includes('watchingStartV2')) {
+      starts += 1;
+      operations.push('start');
+      return jsonResponse({
+        data: {
+          watchingStartV2: starts === 1
+            ? activeResult()
+            : activeResult('https://stream.example/fresh.m3u8'),
+        },
+      });
+    }
+    if (body?.query?.includes('watchingStartCheck')) {
+      operations.push('check');
+      return jsonResponse({
+        data: {
+          watchingStartCheck: starts === 1
+            ? activeWithoutUrlResult()
+            : activeResult('https://stream.example/fresh.m3u8'),
+        },
+      });
+    }
+    if (String(input).includes('fresh.m3u8')) {
+      return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nchild.m3u8');
+    }
+    return fake.request(input, init);
+  };
+  return { request, operations };
+}
+
+function activeWithoutUrlResult() {
   return {
     __typename: 'WatchingActiveResult',
     watching: {
       id: 'watching-1',
       state: 'ACTIVE',
-      streamUrl: 'https://stream.example/master.m3u8',
+    },
+  };
+}
+
+function activeResult(
+  streamUrl = 'https://stream.example/master.m3u8',
+) {
+  return {
+    __typename: 'WatchingActiveResult',
+    watching: {
+      id: 'watching-1',
+      state: 'ACTIVE',
+      streamUrl,
     },
   };
 }

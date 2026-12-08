@@ -77,9 +77,15 @@ export class BirdBuddySessionController {
     if (this.active?.feederId === feederId) {
       const refreshed = await this.client.watchingStartCheck(feederId);
       const freshUrl = refreshed.watching?.streamUrl;
-      if (freshUrl)
+      if (freshUrl) {
         this.active.streamUrl = freshUrl;
-      return this.active.streamUrl;
+        return freshUrl;
+      }
+
+      this.cancelKeepalive();
+      this.active = undefined;
+      await this.resetRemoteSession();
+      return this.startNewSession(feederId, true);
     }
 
     if (this.active) {
@@ -98,7 +104,7 @@ export class BirdBuddySessionController {
       }
 
     this.startingFeederId = feederId;
-    this.startPromise = this.startNewSession(feederId);
+    this.startPromise = this.startNewSession(feederId, true);
     try {
       return await this.startPromise;
     } finally {
@@ -156,7 +162,10 @@ export class BirdBuddySessionController {
     this.cancelKeepalive();
   }
 
-  private async startNewSession(feederId: string): Promise<string> {
+  private async startNewSession(
+    feederId: string,
+    recoverWithoutUrl: boolean,
+  ): Promise<string> {
     const timeoutSeconds = this.options.startTimeoutSeconds ?? 90;
     const deadline = Date.now() + timeoutSeconds * 1000;
     const variablesFeederId = feederId;
@@ -180,6 +189,11 @@ export class BirdBuddySessionController {
       if (result.__typename === 'WatchingActiveResult') {
         activeWithoutUrl += 1;
         if (activeWithoutUrl >= ACTIVE_WITHOUT_URL_LIMIT) {
+          if (recoverWithoutUrl) {
+            await this.resetRemoteSession();
+            await delay(this.pollIntervalMs);
+            return this.startNewSession(feederId, false);
+          }
           throw new BirdBuddySessionError(
             'Bird Buddy reports an active session without a stream URL. '
             + 'Close the Bird Buddy app or other viewer and try again.',
@@ -203,6 +217,14 @@ export class BirdBuddySessionController {
 
       await delay(this.pollIntervalMs);
       result = await this.client.watchingStartCheck(variablesFeederId);
+    }
+  }
+
+  private async resetRemoteSession(): Promise<void> {
+    try {
+      await this.client.stopWatching();
+    } catch {
+      // Starting again will report a readable error if the stale session remains.
     }
   }
 

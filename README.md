@@ -15,6 +15,11 @@ Feeders that require WebRTC are skipped.
 The plugin does not support continuous streaming, recording, motion analysis,
 or HomeKit export. It does not use Home Assistant or a separate go2rtc service.
 
+Scrypted is told the temporary HLS input is a cloud stream, so its Rebroadcast
+plugin does not continuously prebuffer the signed URL by default. If prebuffer
+was already enabled for the camera before upgrading, clear the camera's
+**Prebuffered Streams** selection and reload the plugin.
+
 ## Install for development
 
 1. Run `npm install`.

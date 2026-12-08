@@ -39,6 +39,10 @@ class BirdBuddyCamera
     id: 'live',
     name: 'Live',
     container: 'hls',
+    source: 'cloud',
+    prebuffer: 0,
+    prebufferBytes: 0,
+    allowBatteryPrebuffer: false,
     video: {},
     audio: {},
   };
