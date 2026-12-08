@@ -81,10 +81,19 @@ export class BirdBuddySessionController {
 
   async start(feederId: string): Promise<string> {
     if (Date.now() < this.retryAfter) {
-      const seconds = Math.ceil((this.retryAfter - Date.now()) / 1000);
-      throw new BirdBuddySessionError(
-        `Bird Buddy is recovering. Try the live view again in ${seconds} seconds.`,
-      );
+      if (this.startPromise && this.startingFeederId === feederId)
+        return this.startPromise;
+
+      const waitMs = this.retryAfter - Date.now();
+      this.startingFeederId = feederId;
+      this.startPromise = delay(waitMs).then(() =>
+        this.startNewSession(feederId, true));
+      try {
+        return await this.startPromise;
+      } finally {
+        this.startPromise = undefined;
+        this.startingFeederId = undefined;
+      }
     }
 
     if (this.active?.feederId === feederId) {

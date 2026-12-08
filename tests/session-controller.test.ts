@@ -48,8 +48,9 @@ describe('BirdBuddySessionController', () => {
     expect(operations).toContain('stop');
     expect(operations).toContain('cooldown');
     expect(controller.isActive('feeder-1')).toBe(false);
-    await expect(controller.start('feeder-1')).rejects.toThrow(
-      'Bird Buddy is recovering',
+    await new Promise(resolve => setTimeout(resolve, 20));
+    await expect(controller.start('feeder-1')).resolves.toBe(
+      'https://stream.example/master.m3u8',
     );
   });
 
@@ -76,11 +77,11 @@ describe('BirdBuddySessionController', () => {
     await expect(controller.start('feeder-1')).rejects.toThrow(
       'Cleared a stale Bird Buddy session',
     );
-    await expect(controller.start('feeder-1')).rejects.toThrow(
-      'Bird Buddy is recovering',
+    await expect(controller.start('feeder-1')).resolves.toBe(
+      'https://stream.example/master.m3u8',
     );
     expect(operations.filter(operation => operation === 'stop')).toHaveLength(1);
-    expect(operations.filter(operation => operation === 'start')).toHaveLength(1);
+    expect(operations.filter(operation => operation === 'start')).toHaveLength(2);
   });
 
   it('refreshes a stale local stream URL before returning it', async () => {
@@ -100,10 +101,13 @@ describe('BirdBuddySessionController', () => {
     const controller = trackedController(request);
 
     await expect(controller.start('feeder-1')).rejects.toThrow('UNSPECIFIED');
-    await expect(controller.start('feeder-1')).rejects.toThrow(
-      'Bird Buddy is recovering',
-    );
+    const retry = controller.start('feeder-1');
+    await new Promise(resolve => setTimeout(resolve, 20));
     expect(operations.filter(operation => operation === 'start')).toHaveLength(1);
+    await expect(retry).rejects.toThrow(
+      'UNSPECIFIED',
+    );
+    expect(operations.filter(operation => operation === 'start')).toHaveLength(2);
     expect(operations).toContain('cooldown');
   });
 
